@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Google Translator</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #ffffff;
+      --surface: #f8f9fa;
+      --border: #e8eaed;
+      --blue: #1a73e8;
+      --blue-hover: #1765cc;
+      --blue-soft: #e8f0fe;
+      --text: #202124;
+      --muted: #5f6368;
+      --hover: #f1f3f4;
+    }
+
+    body {
+      width: 320px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Google Sans', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+      font-size: 13px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      user-select: none;
+    }
+
+    .gt-icon-btn {
+      background: transparent;
+      border: none;
+      padding: 0;
+      cursor: default;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+    }
+
+    .gt-icon {
+      width: 20px;
+      height: 20px;
+      display: block;
+    }
+
+    .brand {
+      font-size: 14.5px;
+      font-weight: 500;
+      color: var(--muted);
+      letter-spacing: -0.01em;
+    }
+
+    .brand strong {
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    /* Скрытая панель настроек (открывается кликом по иконке в шапке) */
+    .secret-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 0 10px 0 6px;
+      height: 36px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      user-select: none;
+    }
+
+    .secret-bar.open {
+      display: flex;
+    }
+
+    .tabs {
+      display: flex;
+      align-items: stretch;
+      height: 100%;
+      gap: 2px;
+    }
+
+    .tab-btn {
+      position: relative;
+      background: transparent;
+      border: none;
+      padding: 0 10px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      cursor: pointer;
+      transition: color 0.15s;
+    }
+
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--blue); }
+    .tab-btn.active::after {
+      content: '';
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      bottom: 0;
+      height: 2px;
+      background: var(--blue);
+      border-radius: 2px 2px 0 0;
+    }
+
+    .ctrl-groups {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pill {
+      display: flex;
+      align-items: center;
+      gap: 1px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1px 2px;
+    }
+
+    .mini-btn {
+      width: 22px;
+      height: 22px;
+      border: none;
+      border-radius: 11px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.12s, color 0.12s;
+    }
+
+    .mini-btn:hover:not(.active) {
+      background: var(--hover);
+      color: var(--text);
+    }
+
+    .mini-btn.active {
+      background: var(--blue-soft);
+      color: var(--blue);
+    }
+
+    .size-val {
+      min-width: 18px;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    /* Рабочий интерфейс переводчика */
+    .lang-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .lang-select {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--blue);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 4px 2px;
+      outline: none;
+      cursor: pointer;
+      min-width: 0;
+    }
+
+    .swap-btn {
+      width: 28px;
+      height: 28px;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--muted);
+      font-size: 14px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .swap-btn:hover {
+      background: var(--hover);
+      color: var(--text);
+    }
+
+    .translator-body {
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .input-wrap {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+      transition: border-color 0.15s;
+    }
+
+    .input-wrap:focus-within {
+      border-color: var(--blue);
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 68px;
+      max-height: 140px;
+      resize: vertical;
+      border: none;
+      outline: none;
+      background: transparent;
+      padding: 9px 10px;
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 1.4;
+      color: var(--text);
+      display: block;
+    }
+
+    textarea::placeholder {
+      color: #80868b;
+    }
+
+    .actions-row {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+
+    .clear-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .clear-btn:hover {
+      background: var(--hover);
+      color: var(--text);
+    }
+
+    .translate-btn {
+      border: none;
+      background: var(--blue);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 6px 14px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .translate-btn:hover {
+      background: var(--blue-hover);
+    }
+
+    .output-box {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 150px;
+      overflow-y: auto;
+    }
+
+    .output-box.visible {
+      display: block;
+    }
+
+    .output-box.error {
+      color: #d93025;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <button class="gt-icon-btn" id="secretToggle" type="button" tabindex="-1">
+      <svg class="gt-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="1.5" y="1.5" width="13.5" height="15" rx="2.5" fill="#4285F4"/>
+        <rect x="9" y="7.5" width="13.5" height="15" rx="2.5" fill="#E8EAED" stroke="#DADCE0" stroke-width="0.6"/>
+        <path d="M9 17.5 L12.2 14.5 L9 14.5 Z" fill="#1967D2"/>
+        <text x="8.2" y="12.2" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-size="9.5" font-weight="700">G</text>
+        <text x="15.8" y="18.2" text-anchor="middle" fill="#5F6368" font-family="Arial, sans-serif" font-size="9" font-weight="600">文</text>
+      </svg>
+    </button>
+    <div class="brand"><strong>Google</strong> Translator</div>
+  </div>
+
+  <div class="secret-bar" id="secretBar">
+    <div class="tabs">
+      <button class="tab-btn" id="modeCisco" type="button">c</button>
+      <button class="tab-btn" id="modeTest" type="button">t</button>
+    </div>
+
+    <div class="ctrl-groups">
+      <div class="pill" title="Position">
+        <button class="mini-btn" id="posLeft" type="button">←</button>
+        <button class="mini-btn" id="posRight" type="button">→</button>
+      </div>
+      <div class="pill" title="Font size">
+        <button class="mini-btn" id="sizeDown" type="button">↓</button>
+        <span class="size-val" id="sizeVal">10</span>
+        <button class="mini-btn" id="sizeUp" type="button">↑</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="lang-bar">
+    <select class="lang-select" id="srcLang">
+      <option value="auto">Detect language</option>
+      <option value="sk">Slovak</option>
+      <option value="en">English</option>
+      <option value="ru">Russian</option>
+      <option value="cs">Czech</option>
+      <option value="de">German</option>
+      <option value="uk">Ukrainian</option>
+    </select>
+    <button class="swap-btn" id="swapLang" type="button" title="Swap languages">⇄</button>
+    <select class="lang-select" id="tgtLang">
+      <option value="ru">Russian</option>
+      <option value="en">English</option>
+      <option value="sk">Slovak</option>
+      <option value="cs">Czech</option>
+      <option value="de">German</option>
+      <option value="uk">Ukrainian</option>
+    </select>
+  </div>
+
+  <div class="translator-body">
+    <div class="input-wrap">
+      <textarea id="srcText" placeholder="Enter text"></textarea>
+    </div>
+
+    <div class="actions-row">
+      <button class="clear-btn" id="clearBtn" type="button">Clear</button>
+      <button class="translate-btn" id="translateBtn" type="button">Translate</button>
+    </div>
+
+    <div class="output-box" id="outputBox"></div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
