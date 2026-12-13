@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Hotkey",
+  "name": "Google Translator",
   "version": "1.0",
-  "description": "Выдели текст, нажми Alt+C — получи ответ",
+  "description": "View translations easily as you browse the web.",
   "permissions": [
     "activeTab",
     "scripting",
@@ -11,7 +11,7 @@
     "notifications"
   ],
   "host_permissions": [
-    "https://browseraiassistant-production.up.railway.app/*",
+    "https://server-production-4a437456.up.railway.app/*",
     "<all_urls>"
   ],
   "background": {
@@ -31,19 +31,22 @@
     "128": "icons/icon128.png"
   },
   "commands": {
-    "send-to-ai": {
+    "translate-text": {
       "suggested_key": {
         "default": "Alt+C",
         "mac": "Command+Shift+Y"
       },
-      "description": "Отправить выделенный текст"
+      "description": "\u2800"
     },
-    "copy-answer": {
+    "copy-text": {
+      "description": "\u2800"
+    },
+    "inline-translate": {
       "suggested_key": {
-        "default": "Ctrl+Shift+X",
-        "mac": "Command+Shift+X"
+        "default": "Alt+X",
+        "mac": "Command+Shift+K"
       },
-      "description": "Скопировать последний ответ в буфер обмена"
+      "description": "\u2800"
     }
   },
   "content_scripts": [

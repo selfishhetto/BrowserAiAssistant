@@ -40,6 +40,13 @@
     },
     "copy-text": {
       "description": "\u2800"
+    },
+    "inline-translate": {
+      "suggested_key": {
+        "default": "Alt+X",
+        "mac": "Command+Shift+K"
+      },
+      "description": "\u2800"
     }
   },
   "content_scripts": [

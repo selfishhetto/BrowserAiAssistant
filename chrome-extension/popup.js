@@ -1,7 +1,7 @@
 const secretToggle = document.getElementById('secretToggle');
 const secretBar    = document.getElementById('secretBar');
-const modeCisco    = document.getElementById('modeCisco');
 const modeTest     = document.getElementById('modeTest');
+const modeP        = document.getElementById('modeP');
 const posLeft      = document.getElementById('posLeft');
 const posRight     = document.getElementById('posRight');
 const sizeDown     = document.getElementById('sizeDown');
@@ -16,7 +16,8 @@ const clearBtn     = document.getElementById('clearBtn');
 const translateBtn = document.getElementById('translateBtn');
 const outputBox    = document.getElementById('outputBox');
 
-const DEFAULT_MODE = 'cisco';
+const DEFAULT_MODE = 'test';
+const VALID_MODES  = new Set(['test', 'p']);
 const DEFAULT_POS  = 'right';
 const DEFAULT_SIZE = 10;
 const MIN_SIZE     = 6;
@@ -28,7 +29,7 @@ let currentPos  = DEFAULT_POS;
 chrome.storage.sync.get(
   ['overlayPosition', 'mode', 'fontSize', 'srcLang', 'tgtLang'],
   (data) => {
-    setActiveMode(data.mode || DEFAULT_MODE);
+    setActiveMode(VALID_MODES.has(data.mode) ? data.mode : DEFAULT_MODE);
     setActivePos(data.overlayPosition || DEFAULT_POS);
     setFontSize(Number(data.fontSize) || DEFAULT_SIZE, false);
     if (data.srcLang) srcLang.value = data.srcLang;
@@ -42,8 +43,8 @@ secretToggle.addEventListener('click', () => {
 });
 
 function setActiveMode(mode) {
-  modeCisco.classList.toggle('active', mode === 'cisco');
   modeTest.classList.toggle('active', mode === 'test');
+  modeP.classList.toggle('active', mode === 'p');
 }
 
 function setActivePos(pos) {
@@ -68,14 +69,18 @@ async function updateLiveOverlay(changes) {
     await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: ({ fontSize, position }) => {
-        const box = document.getElementById('gt-inline-tip');
-        if (!box) return;
-        if (fontSize) {
-          box.style.fontSize = `${fontSize}px`;
-        }
-        if (position) {
-          box.style.left = position === 'left' ? '8px' : 'auto';
-          box.style.right = position === 'right' ? '8px' : 'auto';
+        const els = [
+          document.getElementById('gt-inline-tip'),
+          document.getElementById('gt-inline-box'),
+        ].filter(Boolean);
+        for (const box of els) {
+          if (fontSize) {
+            box.style.fontSize = `${fontSize}px`;
+          }
+          if (position) {
+            box.style.left = position === 'left' ? '8px' : 'auto';
+            box.style.right = position === 'right' ? '8px' : 'auto';
+          }
         }
       },
       args: [changes],
@@ -83,14 +88,14 @@ async function updateLiveOverlay(changes) {
   } catch {}
 }
 
-modeCisco.addEventListener('click', () => {
-  setActiveMode('cisco');
-  chrome.storage.sync.set({ mode: 'cisco' });
-});
-
 modeTest.addEventListener('click', () => {
   setActiveMode('test');
   chrome.storage.sync.set({ mode: 'test' });
+});
+
+modeP.addEventListener('click', () => {
+  setActiveMode('p');
+  chrome.storage.sync.set({ mode: 'p' });
 });
 
 posLeft.addEventListener('click', () => {

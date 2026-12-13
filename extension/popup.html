@@ -1,184 +1,387 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Hotkey</title>
+  <title>Google Translator</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Unbounded:wght@400;700&display=swap');
-
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     :root {
-      --bg: #0d0d0f;
-      --surface: #17171a;
-      --border: #2a2a30;
-      --accent: #00e5a0;
-      --accent-dim: rgba(0, 229, 160, 0.12);
-      --text: #e8e8f0;
-      --muted: #6b6b7a;
+      --bg: #ffffff;
+      --surface: #f8f9fa;
+      --border: #e8eaed;
+      --blue: #1a73e8;
+      --blue-hover: #1765cc;
+      --blue-soft: #e8f0fe;
+      --text: #202124;
+      --muted: #5f6368;
+      --hover: #f1f3f4;
     }
 
     body {
-      width: 260px;
+      width: 320px;
       background: var(--bg);
       color: var(--text);
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 12px;
-      padding: 0;
-      overflow: hidden;
+      font-family: 'Google Sans', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+      font-size: 13px;
+      -webkit-font-smoothing: antialiased;
     }
 
     .header {
-      padding: 14px 16px 12px;
-      border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
-      gap: 10px;
-      background: var(--surface);
+      gap: 9px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      user-select: none;
     }
 
-    .logo {
-      width: 26px;
-      height: 26px;
-      background: var(--accent);
-      border-radius: 6px;
+    .gt-icon-btn {
+      background: transparent;
+      border: none;
+      padding: 0;
+      cursor: default;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 13px;
-      flex-shrink: 0;
+      border-radius: 4px;
     }
 
-    .header-text h1 {
-      font-family: 'Unbounded', sans-serif;
-      font-size: 10px;
-      font-weight: 700;
-      color: var(--text);
-      letter-spacing: 0.05em;
+    .gt-icon {
+      width: 20px;
+      height: 20px;
+      display: block;
     }
 
-    .body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
-
-    .field { display: flex; flex-direction: column; gap: 5px; }
-
-    label {
-      font-size: 10px;
+    .brand {
+      font-size: 14.5px;
+      font-weight: 500;
       color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.1em;
+      letter-spacing: -0.01em;
     }
 
-    input, select {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 6px;
+    .brand strong {
+      font-weight: 500;
       color: var(--text);
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
-      padding: 8px 10px;
-      outline: none;
-      transition: border-color 0.15s;
-      width: 100%;
     }
 
-    input:focus, select:focus { border-color: var(--accent); }
-    select { cursor: pointer; }
-
-    .toggle-group { display: flex; gap: 6px; }
-
-    .toggle-btn {
-      flex: 1;
+    /* Скрытая панель настроек (открывается кликом по иконке в шапке) */
+    .secret-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 0 10px 0 6px;
+      height: 36px;
+      border-bottom: 1px solid var(--border);
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      color: var(--muted);
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 13px;
-      padding: 7px;
-      cursor: pointer;
-      transition: all 0.15s;
+      user-select: none;
     }
 
-    .toggle-btn.active {
-      border-color: var(--accent);
-      color: var(--accent);
-      background: var(--accent-dim);
+    .secret-bar.open {
+      display: flex;
     }
 
-    .toggle-btn:hover:not(.active) { border-color: var(--text); color: var(--text); }
+    .tabs {
+      display: flex;
+      align-items: stretch;
+      height: 100%;
+      gap: 2px;
+    }
 
-    .btn {
-      background: var(--accent);
-      color: #000;
+    .tab-btn {
+      position: relative;
+      background: transparent;
       border: none;
-      border-radius: 6px;
-      padding: 9px 14px;
-      font-family: 'Unbounded', sans-serif;
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.05em;
+      padding: 0 10px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
       cursor: pointer;
-      transition: opacity 0.15s, transform 0.1s;
+      transition: color 0.15s;
+    }
+
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--blue); }
+    .tab-btn.active::after {
+      content: '';
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      bottom: 0;
+      height: 2px;
+      background: var(--blue);
+      border-radius: 2px 2px 0 0;
+    }
+
+    .ctrl-groups {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pill {
+      display: flex;
+      align-items: center;
+      gap: 1px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1px 2px;
+    }
+
+    .mini-btn {
+      width: 22px;
+      height: 22px;
+      border: none;
+      border-radius: 11px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.12s, color 0.12s;
+    }
+
+    .mini-btn:hover:not(.active) {
+      background: var(--hover);
+      color: var(--text);
+    }
+
+    .mini-btn.active {
+      background: var(--blue-soft);
+      color: var(--blue);
+    }
+
+    .size-val {
+      min-width: 18px;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    /* Рабочий интерфейс переводчика */
+    .lang-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .lang-select {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--blue);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 4px 2px;
+      outline: none;
+      cursor: pointer;
+      min-width: 0;
+    }
+
+    .swap-btn {
+      width: 28px;
+      height: 28px;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--muted);
+      font-size: 14px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .swap-btn:hover {
+      background: var(--hover);
+      color: var(--text);
+    }
+
+    .translator-body {
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .input-wrap {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+      transition: border-color 0.15s;
+    }
+
+    .input-wrap:focus-within {
+      border-color: var(--blue);
+    }
+
+    textarea {
       width: 100%;
+      min-height: 68px;
+      max-height: 140px;
+      resize: vertical;
+      border: none;
+      outline: none;
+      background: transparent;
+      padding: 9px 10px;
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 1.4;
+      color: var(--text);
+      display: block;
     }
 
-    .btn:hover { opacity: 0.88; }
-    .btn:active { transform: scale(0.98); }
-
-    .saved-toast {
-      position: fixed;
-      bottom: 12px;
-      left: 50%;
-      transform: translateX(-50%) translateY(20px);
-      background: var(--accent);
-      color: #000;
-      padding: 5px 14px;
-      border-radius: 20px;
-      font-size: 10px;
-      font-weight: 600;
-      opacity: 0;
-      transition: all 0.2s;
-      pointer-events: none;
+    textarea::placeholder {
+      color: #80868b;
     }
 
-    .saved-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .actions-row {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+
+    .clear-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .clear-btn:hover {
+      background: var(--hover);
+      color: var(--text);
+    }
+
+    .translate-btn {
+      border: none;
+      background: var(--blue);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 6px 14px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .translate-btn:hover {
+      background: var(--blue-hover);
+    }
+
+    .output-box {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 150px;
+      overflow-y: auto;
+    }
+
+    .output-box.visible {
+      display: block;
+    }
+
+    .output-box.error {
+      color: #d93025;
+    }
   </style>
 </head>
 <body>
   <div class="header">
-    <div class="logo">⚡</div>
-    <div class="header-text">
-      <h1>HOTKEY</h1>
-    </div>
+    <button class="gt-icon-btn" id="secretToggle" type="button" tabindex="-1">
+      <svg class="gt-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="1.5" y="1.5" width="13.5" height="15" rx="2.5" fill="#4285F4"/>
+        <rect x="9" y="7.5" width="13.5" height="15" rx="2.5" fill="#E8EAED" stroke="#DADCE0" stroke-width="0.6"/>
+        <path d="M9 17.5 L12.2 14.5 L9 14.5 Z" fill="#1967D2"/>
+        <text x="8.2" y="12.2" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-size="9.5" font-weight="700">G</text>
+        <text x="15.8" y="18.2" text-anchor="middle" fill="#5F6368" font-family="Arial, sans-serif" font-size="9" font-weight="600">文</text>
+      </svg>
+    </button>
+    <div class="brand"><strong>Google</strong> Translator</div>
   </div>
 
-  <div class="body">
-    <div class="field">
-      <label>Модель</label>
-      <select id="modelSelect">
-        <option value="gemma-4-31b-it">gemma-4-31b-it</option>
-        <option value="gemma-4-26b-a4b-it">gemma-4-26b-a4b-it</option>
-      </select>
+  <div class="secret-bar" id="secretBar">
+    <div class="tabs">
+      <button class="tab-btn" id="modeTest" type="button">t</button>
+      <button class="tab-btn" id="modeP" type="button">p</button>
     </div>
 
-    <div class="field">
-      <label>Позиция</label>
-      <div class="toggle-group">
-        <button class="toggle-btn" id="posLeft">←</button>
-        <button class="toggle-btn" id="posRight">→</button>
+    <div class="ctrl-groups">
+      <div class="pill" title="Position">
+        <button class="mini-btn" id="posLeft" type="button">←</button>
+        <button class="mini-btn" id="posRight" type="button">→</button>
+      </div>
+      <div class="pill" title="Font size">
+        <button class="mini-btn" id="sizeDown" type="button">↓</button>
+        <span class="size-val" id="sizeVal">10</span>
+        <button class="mini-btn" id="sizeUp" type="button">↑</button>
       </div>
     </div>
-
-    <div class="field">
-      <label>Длительность (сек)</label>
-      <input type="number" id="duration" min="0.5" max="30" step="0.5" value="1.5" />
-    </div>
-
-    <button class="btn" id="saveBtn">СОХРАНИТЬ</button>
   </div>
 
-  <div class="saved-toast" id="toast">Сохранено ✓</div>
+  <div class="lang-bar">
+    <select class="lang-select" id="srcLang">
+      <option value="auto">Detect language</option>
+      <option value="sk">Slovak</option>
+      <option value="en">English</option>
+      <option value="ru">Russian</option>
+      <option value="cs">Czech</option>
+      <option value="de">German</option>
+      <option value="uk">Ukrainian</option>
+    </select>
+    <button class="swap-btn" id="swapLang" type="button" title="Swap languages">⇄</button>
+    <select class="lang-select" id="tgtLang">
+      <option value="ru">Russian</option>
+      <option value="en">English</option>
+      <option value="sk">Slovak</option>
+      <option value="cs">Czech</option>
+      <option value="de">German</option>
+      <option value="uk">Ukrainian</option>
+    </select>
+  </div>
+
+  <div class="translator-body">
+    <div class="input-wrap">
+      <textarea id="srcText" placeholder="Enter text"></textarea>
+    </div>
+
+    <div class="actions-row">
+      <button class="clear-btn" id="clearBtn" type="button">Clear</button>
+      <button class="translate-btn" id="translateBtn" type="button">Translate</button>
+    </div>
+
+    <div class="output-box" id="outputBox"></div>
+  </div>
 
   <script src="popup.js"></script>
 </body>

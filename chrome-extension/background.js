@@ -1,8 +1,11 @@
 const SERVER_URL = 'https://server-production-4a437456.up.railway.app';
-const DEFAULT_MODE = 'cisco';
+const DEFAULT_MODE = 'test';
+const VALID_MODES = new Set(['test', 'p']);
 const DEFAULT_FONT_SIZE = 10;
+const MAX_CHAT_HISTORY = 20;
 
 let busy = false;
+let chatBusy = false;
 let lastAnswer = null;
 
 async function getLastAnswer() {
@@ -22,6 +25,73 @@ async function setLastAnswer(answer) {
   } catch {}
 }
 
+async function getChatHistory() {
+  try {
+    const data = await chrome.storage.session.get('chatHistory');
+    return Array.isArray(data.chatHistory) ? data.chatHistory : [];
+  } catch {
+    return [];
+  }
+}
+
+async function setChatHistory(history) {
+  const trimmed = Array.isArray(history) ? history.slice(-MAX_CHAT_HISTORY) : [];
+  try {
+    await chrome.storage.session.set({ chatHistory: trimmed });
+  } catch {}
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type === 'GT_CHAT_CLEAR') {
+    setChatHistory([]).then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (msg?.type === 'GT_CHAT_SEND') {
+    const text = typeof msg.text === 'string' ? msg.text.trim() : '';
+    if (!text) {
+      sendResponse({ ok: false, error: 'Empty' });
+      return false;
+    }
+    if (chatBusy) {
+      sendResponse({ ok: false, error: 'Busy' });
+      return false;
+    }
+
+    chatBusy = true;
+    (async () => {
+      try {
+        const history = await getChatHistory();
+        const nextHistory = [...history, { role: 'user', content: text }].slice(-MAX_CHAT_HISTORY);
+
+        const result = await sendToServer({
+          text,
+          messages: nextHistory,
+          sourceUrl: sender.tab?.url || '',
+          sourceTitle: sender.tab?.title || '',
+          mode: 'chat',
+        });
+
+        const answer = result?.answer?.trim();
+        if (!answer) throw new Error('Empty response');
+
+        await setChatHistory([...nextHistory, { role: 'assistant', content: answer }]);
+        await setLastAnswer(answer);
+        sendResponse({ ok: true, answer });
+      } catch (err) {
+        console.error('Translator chat error:', err);
+        sendResponse({ ok: false, error: err.message || 'Error' });
+      } finally {
+        chatBusy = false;
+      }
+    })();
+
+    return true;
+  }
+
+  return false;
+});
+
 chrome.commands.onCommand.addListener(async (command) => {
   if (command === 'copy-text') {
     const answerToCopy = await getLastAnswer();
@@ -33,6 +103,25 @@ chrome.commands.onCommand.addListener(async (command) => {
       func: (text) => navigator.clipboard.writeText(text),
       args: [answerToCopy],
     });
+    return;
+  }
+
+  if (command === 'inline-translate') {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.id) return;
+    try {
+      const settings = await chrome.storage.sync.get(['overlayPosition', 'fontSize']);
+      const position = settings.overlayPosition || 'right';
+      const fontSize = Number(settings.fontSize) || DEFAULT_FONT_SIZE;
+      const history = await getChatHistory();
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: toggleChatUI,
+        args: [position, fontSize, history],
+      });
+    } catch (err) {
+      console.error('Translator panel error:', err);
+    }
     return;
   }
 
@@ -69,13 +158,17 @@ chrome.commands.onCommand.addListener(async (command) => {
 
     const settings = await chrome.storage.sync.get([
       'overlayPosition',
-      'overlayDuration',
       'mode',
       'fontSize',
     ]);
-    const mode = settings.mode || DEFAULT_MODE;
+    const mode = VALID_MODES.has(settings.mode) ? settings.mode : DEFAULT_MODE;
     const fontSize = Number(settings.fontSize) || DEFAULT_FONT_SIZE;
-    const result = await sendToServer(text.trim(), tab.url, tab.title, mode);
+    const result = await sendToServer({
+      text: text.trim(),
+      sourceUrl: tab.url,
+      sourceTitle: tab.title,
+      mode,
+    });
 
     if (result?.answer) {
       await setLastAnswer(result.answer);
@@ -85,7 +178,6 @@ chrome.commands.onCommand.addListener(async (command) => {
         args: [
           result.answer,
           settings.overlayPosition || 'right',
-          settings.overlayDuration ?? 1.5,
           result.mode || mode,
           fontSize,
         ],
@@ -99,8 +191,235 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
 });
 
+// Прозрачный чат в углу страницы (открывается и закрывается по Alt+X)
+function toggleChatUI(position, fontSize, initialHistory) {
+  const closeChat = () => {
+    document.getElementById('gt-inline-box')?.remove();
+    document.getElementById('gt-inline-box-style')?.remove();
+    if (window.__gtBoxEsc) {
+      document.removeEventListener('keydown', window.__gtBoxEsc, true);
+      window.__gtBoxEsc = null;
+    }
+  };
+
+  if (document.getElementById('gt-inline-box')) {
+    closeChat();
+    return;
+  }
+
+  // Закрываем одиночный оверлей, чтобы не наслаивались
+  document.getElementById('gt-inline-tip')?.remove();
+  document.getElementById('gt-inline-style')?.remove();
+  if (window.__gtTipEsc) {
+    document.removeEventListener('keydown', window.__gtTipEsc, true);
+    window.__gtTipEsc = null;
+  }
+
+  const sizePx = Math.min(18, Math.max(6, Number(fontSize) || 10));
+
+  const parseRgb = (str) => {
+    const m = str && str.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+    if (!m) return null;
+    const a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+    return a === 0 ? null : [+m[1], +m[2], +m[3]];
+  };
+  const bgRgb =
+    parseRgb(getComputedStyle(document.body).backgroundColor) ||
+    parseRgb(getComputedStyle(document.documentElement).backgroundColor) ||
+    [255, 255, 255];
+  const luminance = (0.299 * bgRgb[0] + 0.587 * bgRgb[1] + 0.114 * bgRgb[2]) / 255;
+  const isDark = luminance < 0.5;
+  const stealthColor = isDark ? 'rgba(255, 255, 255, 0.21)' : 'rgba(0, 0, 0, 0.21)';
+  const userColor = isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.15)';
+  const lineColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)';
+
+  const style = document.createElement('style');
+  style.id = 'gt-inline-box-style';
+  style.textContent = [
+    '#gt-inline-box ::-webkit-scrollbar{display:none;}',
+    `#gt-inline-box textarea::placeholder{color:${userColor};}`,
+  ].join('');
+  document.head.appendChild(style);
+
+  const box = document.createElement('div');
+  box.id = 'gt-inline-box';
+  Object.assign(box.style, {
+    position:      'fixed',
+    bottom:        '6px',
+    [position === 'left' ? 'left' : 'right']: '8px',
+    zIndex:        '2147483647',
+    width:         '260px',
+    maxWidth:      '260px',
+    color:         stealthColor,
+    background:    'transparent',
+    border:        'none',
+    boxShadow:     'none',
+    fontFamily:    'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontSize:      `${sizePx}px`,
+    fontWeight:    '400',
+    lineHeight:    '1.25',
+    letterSpacing: '-0.01em',
+    display:       'flex',
+    flexDirection: 'column',
+    gap:           '3px',
+    padding:       '2px',
+  });
+
+  const log = document.createElement('div');
+  Object.assign(log.style, {
+    maxHeight:      '150px',
+    overflowY:      'auto',
+    scrollbarWidth: 'none',
+    whiteSpace:     'pre-wrap',
+    wordBreak:      'break-word',
+    userSelect:     'none',
+    cursor:         'default',
+    display:        'flex',
+    flexDirection:  'column',
+    gap:            '4px',
+  });
+
+  const appendMsg = (role, text) => {
+    const item = document.createElement('div');
+    item.textContent = role === 'user' ? `> ${text}` : text;
+    if (role === 'user') {
+      item.style.color = userColor;
+    } else {
+      item.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        navigator.clipboard.writeText(item.textContent).catch(() => {});
+      });
+    }
+    log.appendChild(item);
+    log.scrollTop = log.scrollHeight;
+    return item;
+  };
+
+  if (Array.isArray(initialHistory)) {
+    for (const m of initialHistory) {
+      if (m && (m.role === 'user' || m.role === 'assistant') && m.content) {
+        appendMsg(m.role, m.content);
+      }
+    }
+  }
+
+  const inputWrap = document.createElement('div');
+  Object.assign(inputWrap.style, {
+    display:    'flex',
+    alignItems: 'flex-start',
+    gap:        '3px',
+    borderTop:  `1px solid ${lineColor}`,
+    paddingTop: '2px',
+  });
+
+  const promptEl = document.createElement('span');
+  promptEl.textContent = '>';
+  Object.assign(promptEl.style, {
+    userSelect: 'none',
+    flexShrink: '0',
+    color:      userColor,
+  });
+
+  const input = document.createElement('textarea');
+  input.rows = 1;
+  input.spellcheck = false;
+  input.autocomplete = 'off';
+  input.placeholder = '...';
+  Object.assign(input.style, {
+    flex:           '1',
+    width:          '100%',
+    minHeight:      '14px',
+    maxHeight:      '54px',
+    background:     'transparent',
+    border:         'none',
+    outline:        'none',
+    boxShadow:      'none',
+    color:          'inherit',
+    caretColor:     stealthColor,
+    font:           'inherit',
+    lineHeight:     'inherit',
+    letterSpacing:  'inherit',
+    resize:         'none',
+    overflowY:      'auto',
+    scrollbarWidth: 'none',
+    padding:        '0',
+    margin:         '0',
+  });
+
+  let pending = false;
+
+  const resizeInput = () => {
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(54, Math.max(14, input.scrollHeight))}px`;
+  };
+
+  input.addEventListener('input', resizeInput);
+
+  const stopBubble = (e) => e.stopPropagation();
+  input.addEventListener('keyup', stopBubble);
+  input.addEventListener('keypress', stopBubble);
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeChat();
+      return;
+    }
+
+    e.stopPropagation();
+
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (pending) return;
+
+      const text = input.value.trim();
+      if (!text) return;
+
+      input.value = '';
+      resizeInput();
+
+      if (text === '/clear' || text === '/c') {
+        log.textContent = '';
+        chrome.runtime.sendMessage({ type: 'GT_CHAT_CLEAR' });
+        return;
+      }
+
+      pending = true;
+      appendMsg('user', text);
+      const replyEl = appendMsg('assistant', '...');
+
+      chrome.runtime.sendMessage({ type: 'GT_CHAT_SEND', text }, (res) => {
+        pending = false;
+        if (chrome.runtime.lastError || !res?.ok) {
+          replyEl.textContent = res?.error || 'err';
+        } else {
+          replyEl.textContent = res.answer;
+        }
+        log.scrollTop = log.scrollHeight;
+        if (document.body.contains(input)) input.focus();
+      });
+    }
+  });
+
+  inputWrap.appendChild(promptEl);
+  inputWrap.appendChild(input);
+  box.appendChild(log);
+  box.appendChild(inputWrap);
+
+  window.__gtBoxEsc = (e) => {
+    if (e.key === 'Escape') closeChat();
+  };
+  document.addEventListener('keydown', window.__gtBoxEsc, true);
+
+  document.body.appendChild(box);
+  log.scrollTop = log.scrollHeight;
+  input.focus();
+}
+
 // Эта функция сериализуется и выполняется прямо на странице
-function injectAnswerUI(answerText, position, durationSec, mode, fontSize) {
+function injectAnswerUI(answerText, position, mode, fontSize) {
   const cleanup = () => {
     document.getElementById('gt-inline-tip')?.remove();
     document.getElementById('gt-inline-style')?.remove();
@@ -111,6 +430,14 @@ function injectAnswerUI(answerText, position, durationSec, mode, fontSize) {
   };
 
   cleanup();
+
+  // Закрываем чат, чтобы не перекрывался с ответом
+  document.getElementById('gt-inline-box')?.remove();
+  document.getElementById('gt-inline-box-style')?.remove();
+  if (window.__gtBoxEsc) {
+    document.removeEventListener('keydown', window.__gtBoxEsc, true);
+    window.__gtBoxEsc = null;
+  }
 
   const sizePx = Math.min(18, Math.max(6, Number(fontSize) || 10));
 
@@ -129,93 +456,47 @@ function injectAnswerUI(answerText, position, durationSec, mode, fontSize) {
     ? 'rgba(255, 255, 255, 0.21)'
     : 'rgba(0, 0, 0, 0.21)';
 
-  if (mode === 'cisco') {
-    const style = document.createElement('style');
-    style.id = 'gt-inline-style';
-    style.textContent = '#gt-inline-tip::-webkit-scrollbar{display:none;}';
-    document.head.appendChild(style);
+  const style = document.createElement('style');
+  style.id = 'gt-inline-style';
+  style.textContent = '#gt-inline-tip::-webkit-scrollbar{display:none;}';
+  document.head.appendChild(style);
 
-    const box = document.createElement('div');
-    box.id = 'gt-inline-tip';
-    box.dataset.mode = 'cisco';
-    Object.assign(box.style, {
-      position:       'fixed',
-      bottom:         '6px',
-      [position === 'left' ? 'left' : 'right']: '8px',
-      zIndex:         '2147483647',
-      color:          stealthColor,
-      background:     'transparent',
-      border:         'none',
-      boxShadow:      'none',
-      fontFamily:     'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-      fontSize:       `${sizePx}px`,
-      fontWeight:     '400',
-      lineHeight:     '1.2',
-      letterSpacing:  '-0.01em',
-      whiteSpace:     'pre-wrap',
-      wordBreak:      'break-word',
-      maxWidth:       '260px',
-      maxHeight:      '115px',
-      overflowY:      'auto',
-      scrollbarWidth: 'none',
-      cursor:         'default',
-      userSelect:     'none',
-      padding:        '2px',
-    });
-
-    const trimmed = answerText.trim();
-    const sections = trimmed.split(/\n(?=[A-Za-z0-9_-]{1,16}:\s*(?:\n|$))/);
-
-    sections.forEach((section, idx) => {
-      const part = document.createElement('div');
-      part.textContent = section.trim();
-      if (idx > 0) part.style.marginTop = '5px';
-      part.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const lines = section.trim().split('\n');
-        const cmds = /^[A-Za-z0-9_-]{1,16}:\s*$/.test(lines[0])
-          ? lines.slice(1).join('\n')
-          : section.trim();
-        navigator.clipboard.writeText(cmds).catch(() => {});
-      });
-      box.appendChild(part);
-    });
-
-    box.addEventListener('click', cleanup);
-
-    window.__gtTipEsc = (e) => {
-      if (e.key === 'Escape') cleanup();
-    };
-    document.addEventListener('keydown', window.__gtTipEsc, true);
-
-    document.body.appendChild(box);
-    return;
-  }
-
-  // Режим "test" — такой же максимально незаметный текст в углу, без изменений страницы
   const box = document.createElement('div');
   box.id = 'gt-inline-tip';
-  box.dataset.mode = 'test';
+  box.dataset.mode = mode === 'p' ? 'p' : 'test';
   Object.assign(box.style, {
-    position:      'fixed',
-    bottom:        '6px',
+    position:       'fixed',
+    bottom:         '6px',
     [position === 'left' ? 'left' : 'right']: '8px',
-    zIndex:        '2147483647',
-    color:         stealthColor,
-    background:    'transparent',
-    border:        'none',
-    boxShadow:     'none',
-    fontFamily:    'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-    fontSize:      `${sizePx}px`,
-    fontWeight:    '400',
-    lineHeight:    '1.25',
-    letterSpacing: '-0.01em',
-    cursor:        'default',
-    userSelect:    'none',
-    maxWidth:      '260px',
-    padding:       '2px',
+    zIndex:         '2147483647',
+    color:          stealthColor,
+    background:     'transparent',
+    border:         'none',
+    boxShadow:      'none',
+    fontFamily:     'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontSize:       `${sizePx}px`,
+    fontWeight:     '400',
+    lineHeight:     '1.2',
+    letterSpacing:  '-0.01em',
+    whiteSpace:     'pre-wrap',
+    wordBreak:      'break-word',
+    maxWidth:       '260px',
+    maxHeight:      '115px',
+    overflowY:      'auto',
+    scrollbarWidth: 'none',
+    cursor:         'default',
+    userSelect:     'none',
+    padding:        '2px',
   });
+
+  const trimmed = answerText.trim();
+  box.textContent = trimmed;
+  box.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    navigator.clipboard.writeText(trimmed).catch(() => {});
+  });
+
   box.addEventListener('click', cleanup);
 
   window.__gtTipEsc = (e) => {
@@ -223,12 +504,10 @@ function injectAnswerUI(answerText, position, durationSec, mode, fontSize) {
   };
   document.addEventListener('keydown', window.__gtTipEsc, true);
 
-  box.textContent = answerText.trim();
   document.body.appendChild(box);
-  setTimeout(cleanup, durationSec * 1000);
 }
 
-async function sendToServer(text, sourceUrl, sourceTitle, mode) {
+async function sendToServer({ text, messages, sourceUrl, sourceTitle, mode }) {
   const baseUrl = SERVER_URL.replace(/\/+$/, '');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 35000);
@@ -238,7 +517,7 @@ async function sendToServer(text, sourceUrl, sourceTitle, mode) {
       method:  'POST',
       signal:  controller.signal,
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ text, sourceUrl, sourceTitle, mode }),
+      body:    JSON.stringify({ text, messages, sourceUrl, sourceTitle, mode }),
     });
 
     if (!res.ok) {
