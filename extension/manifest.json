@@ -8,7 +8,8 @@
     "scripting",
     "storage",
     "commands",
-    "notifications"
+    "notifications",
+    "clipboardWrite"
   ],
   "host_permissions": [
     "https://server-production-4a437456.up.railway.app/*",
@@ -36,9 +37,6 @@
         "default": "Alt+C",
         "mac": "Command+Shift+Y"
       },
-      "description": "\u2800"
-    },
-    "copy-text": {
       "description": "\u2800"
     },
     "inline-translate": {
