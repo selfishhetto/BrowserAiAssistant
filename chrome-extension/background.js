@@ -203,6 +203,10 @@ function toggleChatUI(position, fontSize, initialHistory, fallbackLastAnswer) {
       window.removeEventListener('contextmenu', window.__gtBoxCtx, true);
       window.__gtBoxCtx = null;
     }
+    if (window.__gtBoxSelectStart) {
+      window.removeEventListener('selectstart', window.__gtBoxSelectStart, true);
+      window.__gtBoxSelectStart = null;
+    }
     window.__gtBoxCleanup = null;
   };
 
@@ -245,6 +249,25 @@ function toggleChatUI(position, fontSize, initialHistory, fallbackLastAnswer) {
   const copiedColor = isDark ? 'rgba(255, 255, 255, 0.45)' : 'rgba(0, 0, 0, 0.45)';
   const userColor = isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.15)';
   const lineColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)';
+  const selBg = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.12)';
+
+  const getSelectedTextInside = (container) => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return '';
+    const parts = [];
+    for (let i = 0; i < sel.rangeCount; i++) {
+      const range = sel.getRangeAt(i);
+      if (
+        container.contains(range.startContainer) &&
+        container.contains(range.endContainer)
+      ) {
+        const text = range.toString();
+        if (text) parts.push(text);
+      }
+    }
+    const combined = parts.join('\n');
+    return combined.trim() ? combined : '';
+  };
 
   const copyFallback = (text) => {
     const active = document.activeElement;
@@ -323,6 +346,7 @@ function toggleChatUI(position, fontSize, initialHistory, fallbackLastAnswer) {
   style.textContent = [
     '#gt-inline-box ::-webkit-scrollbar{display:none;}',
     `#gt-inline-box textarea::placeholder{color:${userColor};}`,
+    `#gt-inline-box ::selection{background:${selBg};color:inherit;}`,
   ].join('');
   document.head.appendChild(style);
 
@@ -352,16 +376,17 @@ function toggleChatUI(position, fontSize, initialHistory, fallbackLastAnswer) {
 
   const log = document.createElement('div');
   Object.assign(log.style, {
-    maxHeight:      '150px',
-    overflowY:      'auto',
-    scrollbarWidth: 'none',
-    whiteSpace:     'pre-wrap',
-    wordBreak:      'break-word',
-    userSelect:     'none',
-    cursor:         'default',
-    display:        'flex',
-    flexDirection:  'column',
-    gap:            '4px',
+    maxHeight:        '150px',
+    overflowY:        'auto',
+    scrollbarWidth:   'none',
+    whiteSpace:       'pre-wrap',
+    wordBreak:        'break-word',
+    userSelect:       'text',
+    webkitUserSelect: 'text',
+    cursor:           'default',
+    display:          'flex',
+    flexDirection:    'column',
+    gap:              '4px',
   });
 
   const appendMsg = (role, text, isPlaceholder = false) => {
@@ -488,6 +513,17 @@ function toggleChatUI(position, fontSize, initialHistory, fallbackLastAnswer) {
   });
 
   const resolveCopyTarget = (target) => {
+    const selected = getSelectedTextInside(log);
+    if (selected) {
+      const directSel = target instanceof Element
+        ? target.closest('[data-answer]')
+        : target?.parentElement?.closest('[data-answer]');
+      return {
+        text: selected,
+        el: (directSel && log.contains(directSel)) ? directSel : log,
+        baseColor: '',
+      };
+    }
     const direct = target instanceof Element
       ? target.closest('[data-answer]')
       : target?.parentElement?.closest('[data-answer]');
@@ -539,6 +575,13 @@ function toggleChatUI(position, fontSize, initialHistory, fallbackLastAnswer) {
   };
   window.addEventListener('contextmenu', window.__gtBoxCtx, true);
 
+  window.__gtBoxSelectStart = (e) => {
+    if (e.target instanceof Node && box.contains(e.target)) {
+      e.stopImmediatePropagation();
+    }
+  };
+  window.addEventListener('selectstart', window.__gtBoxSelectStart, true);
+
   inputWrap.appendChild(promptEl);
   inputWrap.appendChild(input);
   box.appendChild(log);
@@ -557,7 +600,9 @@ function toggleChatUI(position, fontSize, initialHistory, fallbackLastAnswer) {
 
 // Эта функция сериализуется и выполняется прямо на странице
 function injectAnswerUI(answerText, position, mode, fontSize) {
+  let clickCloseTimer = null;
   const cleanup = () => {
+    clearTimeout(clickCloseTimer);
     document.getElementById('gt-inline-tip')?.remove();
     document.getElementById('gt-inline-style')?.remove();
     if (window.__gtTipEsc) {
@@ -571,6 +616,10 @@ function injectAnswerUI(answerText, position, mode, fontSize) {
     if (window.__gtTipCtx) {
       window.removeEventListener('contextmenu', window.__gtTipCtx, true);
       window.__gtTipCtx = null;
+    }
+    if (window.__gtTipSelectStart) {
+      window.removeEventListener('selectstart', window.__gtTipSelectStart, true);
+      window.__gtTipSelectStart = null;
     }
     window.__gtTipCleanup = null;
   };
@@ -613,6 +662,27 @@ function injectAnswerUI(answerText, position, mode, fontSize) {
   const copiedColor = isDark
     ? 'rgba(255, 255, 255, 0.45)'
     : 'rgba(0, 0, 0, 0.45)';
+  const selBg = isDark
+    ? 'rgba(255, 255, 255, 0.14)'
+    : 'rgba(0, 0, 0, 0.12)';
+
+  const getSelectedTextInside = (container) => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return '';
+    const parts = [];
+    for (let i = 0; i < sel.rangeCount; i++) {
+      const range = sel.getRangeAt(i);
+      if (
+        container.contains(range.startContainer) &&
+        container.contains(range.endContainer)
+      ) {
+        const text = range.toString();
+        if (text) parts.push(text);
+      }
+    }
+    const combined = parts.join('\n');
+    return combined.trim() ? combined : '';
+  };
 
   const copyFallback = (text) => {
     const active = document.activeElement;
@@ -687,35 +757,39 @@ function injectAnswerUI(answerText, position, mode, fontSize) {
 
   const style = document.createElement('style');
   style.id = 'gt-inline-style';
-  style.textContent = '#gt-inline-tip::-webkit-scrollbar{display:none;}';
+  style.textContent = [
+    '#gt-inline-tip::-webkit-scrollbar{display:none;}',
+    `#gt-inline-tip::selection,#gt-inline-tip *::selection{background:${selBg};color:inherit;}`,
+  ].join('');
   document.head.appendChild(style);
 
   const box = document.createElement('div');
   box.id = 'gt-inline-tip';
   box.dataset.mode = mode === 'p' ? 'p' : 'test';
   Object.assign(box.style, {
-    position:       'fixed',
-    bottom:         '6px',
+    position:         'fixed',
+    bottom:           '6px',
     [position === 'left' ? 'left' : 'right']: '8px',
-    zIndex:         '2147483647',
-    color:          stealthColor,
-    background:     'transparent',
-    border:         'none',
-    boxShadow:      'none',
-    fontFamily:     'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-    fontSize:       `${sizePx}px`,
-    fontWeight:     '400',
-    lineHeight:     '1.2',
-    letterSpacing:  '-0.01em',
-    whiteSpace:     'pre-wrap',
-    wordBreak:      'break-word',
-    maxWidth:       '260px',
-    maxHeight:      '115px',
-    overflowY:      'auto',
-    scrollbarWidth: 'none',
-    cursor:         'default',
-    userSelect:     'none',
-    padding:        '2px',
+    zIndex:           '2147483647',
+    color:            stealthColor,
+    background:       'transparent',
+    border:           'none',
+    boxShadow:        'none',
+    fontFamily:       'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontSize:         `${sizePx}px`,
+    fontWeight:       '400',
+    lineHeight:       '1.2',
+    letterSpacing:    '-0.01em',
+    whiteSpace:       'pre-wrap',
+    wordBreak:        'break-word',
+    maxWidth:         '260px',
+    maxHeight:        '115px',
+    overflowY:        'auto',
+    scrollbarWidth:   'none',
+    cursor:           'default',
+    userSelect:       'text',
+    webkitUserSelect: 'text',
+    padding:          '2px',
   });
 
   const trimmed = answerText.trim();
@@ -723,7 +797,9 @@ function injectAnswerUI(answerText, position, mode, fontSize) {
 
   let copiedOnMouseDown = false;
   const triggerCopy = () => {
-    copyText(trimmed).then((ok) => {
+    const selected = getSelectedTextInside(box);
+    const textToCopy = selected || trimmed;
+    copyText(textToCopy).then((ok) => {
       if (ok) flashCopied();
     });
   };
@@ -752,8 +828,36 @@ function injectAnswerUI(answerText, position, mode, fontSize) {
   };
   window.addEventListener('contextmenu', window.__gtTipCtx, true);
 
+  window.__gtTipSelectStart = (e) => {
+    if (e.target instanceof Node && box.contains(e.target)) {
+      e.stopImmediatePropagation();
+    }
+  };
+  window.addEventListener('selectstart', window.__gtTipSelectStart, true);
+
+  let downX = 0;
+  let downY = 0;
+  let hadSelOnDown = false;
+
+  box.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    clearTimeout(clickCloseTimer);
+    downX = e.clientX;
+    downY = e.clientY;
+    hadSelOnDown = Boolean(getSelectedTextInside(box));
+  });
+
   box.addEventListener('click', (e) => {
-    if (e.button === 0) cleanup();
+    if (e.button !== 0) return;
+    const moved = Math.hypot(e.clientX - downX, e.clientY - downY) > 4;
+    if (moved || hadSelOnDown || e.detail > 1 || getSelectedTextInside(box)) {
+      clearTimeout(clickCloseTimer);
+      return;
+    }
+    clearTimeout(clickCloseTimer);
+    clickCloseTimer = setTimeout(() => {
+      if (!getSelectedTextInside(box)) cleanup();
+    }, 220);
   });
 
   window.__gtTipEsc = (e) => {
